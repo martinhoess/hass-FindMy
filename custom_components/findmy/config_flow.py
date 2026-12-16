@@ -728,14 +728,16 @@ class RollingDeviceOptionsFlow(config_entries.OptionsFlow):
             SelectOptionDict(value=scanner.source, label=f"{scanner.name} ({scanner.source})")
             for scanner in bluetooth.async_current_scanners(self.hass)
         ]
+        # A chosen proxy that is offline right now stays selectable instead of being dropped.
+        current = {option["value"] for option in scanners}
+        stored = cast("list[str]", self.config_entry.options.get(CONF_SOURCES, []))
+        scanners += [SelectOptionDict(value=s, label=s) for s in stored if s not in current]
         schema = DATA_SCHEMA_ROLLING_OPTIONS.extend(
             {
-                # custom_value keeps a chosen proxy that is offline right now.
                 vol.Optional(CONF_SOURCES, default=[]): SelectSelector(
                     SelectSelectorConfig(
                         options=scanners,
                         multiple=True,
-                        custom_value=True,
                         mode=SelectSelectorMode.DROPDOWN,
                     ),
                 ),
