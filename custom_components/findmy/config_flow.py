@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Literal, TypedDict, cast, final, override
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.components import bluetooth
 from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
@@ -22,6 +23,7 @@ from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,  # pyright: ignore[reportUnknownVariableType]
     SelectSelectorConfig,
+    SelectSelectorMode,
 )
 
 from findmy import (
@@ -46,6 +48,7 @@ from findmy import (
 
 from .const import (
     CONF_AWAY_TIMEOUT,
+    CONF_SOURCES,
     CONFIG_FLOW_VERSION_MAJOR,
     CONFIG_FLOW_VERSION_MINOR,
     DEFAULT_AWAY_TIMEOUT_MINUTES,
@@ -715,13 +718,30 @@ class RollingDeviceOptionsFlow(config_entries.OptionsFlow):
     ) -> config_entries.ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(
-                data={CONF_AWAY_TIMEOUT: int(cast("float", user_input[CONF_AWAY_TIMEOUT]))},
+                data={
+                    CONF_AWAY_TIMEOUT: int(cast("float", user_input[CONF_AWAY_TIMEOUT])),
+                    CONF_SOURCES: list(cast("list[str]", user_input.get(CONF_SOURCES, []))),
+                },
             )
 
+        scanners = [
+            SelectOptionDict(value=scanner.source, label=f"{scanner.name} ({scanner.source})")
+            for scanner in bluetooth.async_current_scanners(self.hass)
+        ]
+        schema = DATA_SCHEMA_ROLLING_OPTIONS.extend(
+            {
+                # custom_value keeps a chosen proxy that is offline right now.
+                vol.Optional(CONF_SOURCES, default=[]): SelectSelector(
+                    SelectSelectorConfig(
+                        options=scanners,
+                        multiple=True,
+                        custom_value=True,
+                        mode=SelectSelectorMode.DROPDOWN,
+                    ),
+                ),
+            },
+        )
         return self.async_show_form(
             step_id="init",
-            data_schema=self.add_suggested_values_to_schema(
-                DATA_SCHEMA_ROLLING_OPTIONS,
-                self.config_entry.options,
-            ),
+            data_schema=self.add_suggested_values_to_schema(schema, self.config_entry.options),
         )

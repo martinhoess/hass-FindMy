@@ -30,10 +30,12 @@ from homeassistant.util import dt as dt_util
 from ._entity import build_device_info, device_unique_id
 from .const import (
     CONF_AWAY_TIMEOUT,
+    CONF_SOURCES,
     DEFAULT_AWAY_TIMEOUT_MINUTES,
     signal_local_observation,
     signal_local_rssi,
 )
+from .local_bluetooth import newest_from_sources
 from .storage import RuntimeStorage
 
 if TYPE_CHECKING:
@@ -127,6 +129,13 @@ class FindMyPresenceBinarySensor(BinarySensorEntity, RestoreEntity):  # pyright:
                 minutes = int(configured)
         return timedelta(minutes=minutes)
 
+    @property
+    def _sources(self) -> frozenset[str]:
+        """Bluetooth sources that count for presence; empty means every source counts."""
+        entry = self.hass.config_entries.async_get_entry(self._entry_id)
+        configured: object = entry.options.get(CONF_SOURCES) if entry is not None else None
+        return frozenset(configured) if isinstance(configured, list) else frozenset()
+
     @override
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -168,12 +177,30 @@ class FindMyPresenceBinarySensor(BinarySensorEntity, RestoreEntity):  # pyright:
         if observation.battery_level is not None:
             # DULT advertisements carry no battery level; keep the last Offline Finding one.
             self._battery = observation.battery_level
-        self._mark_seen(observation.detected_at, observation.rssi, source)
+        sources = self._sources
+        if not sources or source in sources:
+            self._mark_seen(observation.detected_at, observation.rssi, source)
         self._update_state(force_write=True)
 
     @callback
     def _async_refresh(self, _now: datetime | None = None) -> None:
-        if self._mac_address is not None:
+        sources = self._sources
+        if self._mac_address is not None and sources:
+            # The best path over all scanners may be a proxy that does not count, so look at
+            # what each allowed scanner heard itself.
+            newest = newest_from_sources(
+                bluetooth.async_scanner_devices_by_address(
+                    self.hass,
+                    self._mac_address,
+                    connectable=False,
+                ),
+                sources,
+            )
+            if newest is not None:
+                heard, rssi, source = newest
+                age = max(0.0, bluetooth.MONOTONIC_TIME() - heard)
+                self._mark_seen(datetime.now(tz=UTC) - timedelta(seconds=age), rssi, source)
+        elif self._mac_address is not None:
             service_info = bluetooth.async_last_service_info(
                 self.hass,
                 self._mac_address,

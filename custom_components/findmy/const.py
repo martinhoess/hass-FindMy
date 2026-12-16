@@ -7,6 +7,8 @@ CONFIG_FLOW_VERSION_MINOR = 0
 
 CONF_AWAY_TIMEOUT = "away_timeout"
 DEFAULT_AWAY_TIMEOUT_MINUTES = 10
+# Bluetooth sources (scanner MACs) whose advertisements count for presence; empty counts all.
+CONF_SOURCES = "sources"
 
 
 def signal_local_observation(unique_id: str) -> str:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -17,6 +17,8 @@ from findmy import (
 )
 
 if TYPE_CHECKING:
+    from homeassistant.components.bluetooth import BluetoothScannerDevice
+
     from findmy import FindMyAccessoryMapping
 
 APPLE_COMPANY_ID = 0x004C
@@ -203,3 +205,19 @@ def match_dult_advertisement(
         )
 
     return None
+
+
+def newest_from_sources(
+    devices: Iterable[BluetoothScannerDevice],
+    sources: Collection[str],
+) -> tuple[float, int, str] | None:
+    """Return (monotonic time, RSSI, source) of the newest advertisement from one of the sources."""
+    newest: tuple[float, int, str] | None = None
+    for device in devices:
+        source = device.scanner.source
+        if source not in sources:
+            continue
+        heard = device.scanner.discovered_device_timestamps.get(device.ble_device.address)
+        if heard is not None and (newest is None or heard > newest[0]):
+            newest = (heard, device.advertisement.rssi, source)
+    return newest

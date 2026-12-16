@@ -70,3 +70,22 @@ def test_old_pairing_is_capped_and_refresh_is_cheap() -> None:
     local_bluetooth.build_candidate_key_lookup(cached, now + timedelta(minutes=15))
     # Only the indices that are new since the first refresh are derived.
     assert time.perf_counter() - start < first_s / 10
+
+
+def _scanner_device(source: str, heard: float | None, rssi: int) -> types.SimpleNamespace:
+    timestamps = {} if heard is None else {"AA:BB": heard}
+    return types.SimpleNamespace(
+        scanner=types.SimpleNamespace(source=source, discovered_device_timestamps=timestamps),
+        ble_device=types.SimpleNamespace(address="AA:BB"),
+        advertisement=types.SimpleNamespace(rssi=rssi),
+    )
+
+
+def test_newest_from_sources_ignores_other_proxies() -> None:
+    devices = [
+        _scanner_device("hut", 100.0, -65),
+        _scanner_device("office", 200.0, -80),  # newer, but does not count
+        _scanner_device("hut2", None, -50),  # never heard it
+    ]
+    assert local_bluetooth.newest_from_sources(devices, {"hut", "hut2"}) == (100.0, -65, "hut")
+    assert local_bluetooth.newest_from_sources(devices, {"garage"}) is None
